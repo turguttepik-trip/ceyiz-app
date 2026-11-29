@@ -970,7 +970,7 @@ function renderSettings(){
       <button class="btn btn-ghost" id="imp">Yedekten geri yükle</button>
       <input type="file" id="impFile" accept="application/json,.json" class="hidden">
     </div>
-    <div class="card"><div class="muted">Kayıtlı ürün: ${items.length}</div></div>
+    <div class="card"><div class="muted">Kayıtlı ürün: ${items.length} · Sürüm 9</div></div>
   `;
   const $=id=>document.getElementById(id);
   document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{applyTema(b.dataset.t);if(location.hash.startsWith('#tema-'))history.replaceState(null,'',location.pathname);renderSettings()});
@@ -999,7 +999,12 @@ function renderSettings(){
 (async()=>{
   if(CLOUD){ if(window.FB_MOD) startCloud(); else window.addEventListener('fb-ready',startCloud,{once:true}); }
   else { try{await openDB()}catch(e){db=null} allItems=await loadAll(); refresh(); render(); }
-  if('serviceWorker' in navigator && location.protocol!=='file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if('serviceWorker' in navigator && location.protocol!=='file:') navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+    const chk=()=>reg.update().catch(()=>{}); chk();
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')chk()});
+  }).catch(()=>{});
+  if('serviceWorker' in navigator){let had=!!navigator.serviceWorker.controller,rl=false;
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!rl){rl=true;location.reload()}});}
 })();
 </script>
 </body>
