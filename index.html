@@ -218,6 +218,12 @@ body.auth{padding-bottom:30px}
 .or{display:flex;align-items:center;gap:10px;margin:18px 0 12px;font-size:12px;opacity:.55}
 .or::before,.or::after{content:"";flex:1;height:1px;background:currentColor;opacity:.4}
 .remember{display:flex;align-items:center;gap:8px;margin:12px 0 2px;font-size:14px;color:var(--muted,#888)}.remember input{width:18px;height:18px;accent-color:var(--c1)}
+.ak-box{margin-bottom:4px}
+.ak-row{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--light);border:1px solid var(--border);border-radius:14px;padding:10px;margin-bottom:8px;color:var(--ink);font:inherit}
+.ak-row img{width:52px;height:52px;object-fit:contain;border-radius:10px;background:#fff;flex:none}
+.ak-nm{font-size:13px;line-height:1.35;font-weight:600}
+.ak-p{font-size:16px;font-weight:700;margin-top:3px}
+.ak-t{font-size:12px;opacity:.65;margin-top:2px}
 .auth-err{color:var(--danger);font-size:14px;font-weight:600;margin-top:10px;min-height:1px}
 .members{display:grid;gap:10px}
 .mem{display:flex;align-items:center;gap:12px}
@@ -685,6 +691,7 @@ function openEditor(it,presetCat){
       <div><label class="f">Adet</label><input class="inp" id="fQty" type="number" inputmode="numeric" min="1" value="${d.qty||1}"></div>
       <div><label class="f">Alınan fiyat (₺)</label><input class="inp" id="fPrice" inputmode="decimal" placeholder="0" value="${fmtInput(d.price)}"></div>
     </div>
+    ${FIYAT_API?`<label class="f">Güncel fiyat <span style="opacity:.6;font-weight:500">– otomatik</span></label><div id="akBox" class="ak-box"></div>`:''}
     <label class="f">Not <span style="opacity:.6;font-weight:500">– renk, mağaza, ölçü…</span></label>
     <input class="inp" id="fNote" placeholder="Örn. Krem rengi, IKEA" value="${esc(d.note||'')}">
     <div class="toggle-row"><span>Alındı</span><button class="sw ${d.bought?'on':''}" id="fBought" aria-label="Alındı"></button></div>
@@ -697,19 +704,65 @@ function openEditor(it,presetCat){
   upd(); $('fPrice').oninput=upd; $('fQty').oninput=upd;
   $('pp').onclick=async()=>{const p=await pickPhoto(); if(p){d.photo=p; $('pp').innerHTML=`<img src="${p}">`}};
   $('fBought').onclick=()=>{d.bought=!d.bought;$('fBought').classList.toggle('on',d.bought)};
+  const akDraw=()=>{ const box=$('akBox'); if(!box) return;
+    if(d.ak&&d.curPrice!=null){
+      const fark=d.price!=null?d.curPrice-d.price:null;
+      box.innerHTML=`<div class="ak-row">${d.ak.img?`<img src="${esc(d.ak.img)}" alt="">`:''}<div><div class="ak-nm">${esc(d.ak.ad)}</div>
+        <div class="ak-p">${TL(d.curPrice)}${fark?` <span class="badge ${fark>0?'b-up':'b-down'}">${fark>0?'▲':'▼'} ${TL(Math.abs(fark))}</span>`:''}</div>
+        <div class="ak-t">Akakçe'de stoktaki en ucuz fiyat · ${zamanOnce(d.curAt)}</div></div></div>
+        <button class="btn btn-ghost" id="akChg" type="button">Başka ürünle eşleştir</button>`;
+    } else box.innerHTML=`<div class="muted" style="margin-bottom:8px">${isNew?'Kaydedince güncel fiyat otomatik bulunur.':'Henüz eşleşen ürün yok.'}</div>${isNew?'':'<button class="btn btn-ghost" id="akChg" type="button">Güncel fiyatı bul</button>'}`;
+    if($('akChg')) $('akChg').onclick=akPick;
+  };
+  const akPick=async()=>{ const box=$('akBox'); const q=$('fName').value.trim()||d.name; if(!q){toast('Önce ürün adını yaz');return}
+    box.innerHTML='<div class="muted">Aranıyor…</div>';
+    let list=[]; try{list=await fiyatAra(q)}catch(e){box.innerHTML='<div class="muted">Fiyat sunucusuna ulaşılamadı.</div>';return}
+    if(!list.length){box.innerHTML='<div class="muted">Bu isimle stokta ürün bulunamadı. Adı marka ve modelle daha net yazmayı dene.</div>';return}
+    box.innerHTML='<div class="muted" style="margin-bottom:8px">Senin ürününe en yakın olanı seç:</div>'+list.slice(0,6).map((x,i)=>`<button type="button" class="ak-row ak-opt" data-i="${i}">${x.img?`<img src="${esc(x.img)}" alt="">`:''}<div><div class="ak-nm">${esc(x.ad)}</div><div class="ak-p">${TL(x.fiyat)}</div></div></button>`).join('');
+    box.querySelectorAll('.ak-opt').forEach(b=>b.onclick=()=>{const x=list[+b.dataset.i]; d.ak={pr:x.pr,ad:x.ad,url:x.url||null,img:x.img||null}; d.curPrice=x.fiyat; d.curAt=Date.now(); akDraw(); toast('Eşleşti. Kaydet\'e basınca saklanır')});
+  };
+  akDraw();
   $('save').onclick=async()=>{
     const name=$('fName').value.trim(); if(!name){$('fName').focus();toast('Ürün adını yaz');return}
     const wasBought=it?.bought;
     Object.assign(d,{name,cat:$('fCat').value,qty:Math.max(1,parseInt($('fQty').value)||1),price:parseNum($('fPrice').value),
       note:$('fNote').value.trim()});
     if(d.bought&&!wasBought) d.boughtAt=Date.now();
+    const adDegisti=it&&it.name!==name&&!(d.ak&&d.ak!==it.ak);
+    if(adDegisti){d.ak=null; d.curPrice=null; d.curAt=null}
     await saveItem(d);
     closeSheet(); toast(isNew?'Ürün eklendi':'Kaydedildi'); render();
+    if(FIYAT_API&&!d.ak) guncelle(d,true).then(c=>{if(c) saveItem(d).then(render)}).catch(()=>{});
   };
   if(!isNew){
     $('del').onclick=async()=>{ if(!await ask(`"${d.name}" silinsin mi?`,'Sil')) return; await saveItem({id:d.id,deleted:true,createdAt:d.createdAt}); closeSheet(); toast('Silindi'); render(); };
     $('cmp').onclick=()=>{closeSheet();priceDraft={name:d.name,photo:d.photo,cat:d.cat};go('fiyat')};
   }
+}
+
+/* ================= Otomatik güncel fiyat ================= */
+const FIYAT_API=(window.FIYAT_API||'').replace(/\/$/,'');
+function zamanOnce(t){if(!t)return '';const m=Math.round((Date.now()-t)/60000);if(m<2)return 'az önce';if(m<60)return m+' dk önce';const h=Math.round(m/60);if(h<24)return h+' saat önce';return Math.round(h/24)+' gün önce'}
+async function fiyatAra(q,pr){const r=await fetch(FIYAT_API+'/?q='+encodeURIComponent(q)+(pr?'&pr='+encodeURIComponent(pr):''));if(!r.ok)throw new Error('fiyat '+r.status);return (await r.json()).urunler||[]}
+// Ürünün güncel fiyatını çeker; değiştiyse true döner
+async function guncelle(it,force){
+  if(!FIYAT_API||!it.name||it.deleted) return false;
+  if(!force&&it.curAt&&Date.now()-it.curAt<20*3600e3) return false;
+  if(it.ak){
+    const l=await fiyatAra(it.ak.ad,it.ak.pr);
+    it.curAt=Date.now(); if(l.length){it.curPrice=l[0].fiyat; it.ak.img=it.ak.img||l[0].img||null} // bulunamazsa (stok yok) eski fiyat kalır
+    return true;
+  }
+  const l=await fiyatAra(it.name); if(!l.length) return false;
+  const x=l[0]; it.ak={pr:x.pr,ad:x.ad,url:x.url||null,img:x.img||null}; it.curPrice=x.fiyat; it.curAt=Date.now(); return true;
+}
+let otoBasladi=false;
+async function otoGuncelle(){
+  if(!FIYAT_API||otoBasladi) return; otoBasladi=true;
+  const liste=items.filter(i=>i.name&&!i.deleted&&(!i.curAt||Date.now()-i.curAt>20*3600e3)).slice(0,15);
+  let n=0;
+  for(const it of liste){ try{ const c={...it}; if(await guncelle(c)){ await saveItem(c); n++; } }catch(e){ break } }
+  if(n){ refresh(); render(); }
 }
 
 /* ================= Fiyat karşılaştırma ================= */
@@ -885,7 +938,7 @@ async function enterHouse(){
   let first=true;
   unsubItems=FB.onSnapshot(FB.collection(FB.db,'households',hid,'items'),snap=>{
     allItems=snap.docs.map(d=>{const x=d.data(); return {...x,id:d.id,photo:x.photoId?photoCache.get(x.photoId)||null:null}});
-    refresh(); loadPhotos();
+    refresh(); loadPhotos(); setTimeout(otoGuncelle,1500);
     if(first||state.tab==='panel'||state.tab==='kategoriler'){first=false; render()}
   },e=>{console.error(e); toast(errMsg(e))});
 }
@@ -989,7 +1042,7 @@ function renderSettings(){
 /* ================= Başlat ================= */
 (async()=>{
   if(CLOUD){ if(window.FB_MOD) startCloud(); else window.addEventListener('fb-ready',startCloud,{once:true}); }
-  else { try{await openDB()}catch(e){db=null} allItems=await loadAll(); refresh(); render(); }
+  else { try{await openDB()}catch(e){db=null} allItems=await loadAll(); refresh(); render(); setTimeout(otoGuncelle,1500); }
   if('serviceWorker' in navigator && location.protocol!=='file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
 </script>
