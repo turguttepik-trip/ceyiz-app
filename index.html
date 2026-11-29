@@ -20,7 +20,7 @@
     const [app,auth,fs]=await Promise.all([import(u('app')),import(u('auth')),import(u('firestore'))]);
     const a=app.initializeApp(C);
     const db=fs.initializeFirestore(a,{localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})});
-    const au=auth.initializeAuth(a,{persistence:[auth.indexedDBLocalPersistence,auth.browserLocalPersistence],popupRedirectResolver:auth.browserPopupRedirectResolver});
+    const au=auth.initializeAuth(a,{persistence:(localStorage.getItem('ceyiz-hatirla')==='0'?[auth.browserSessionPersistence]:[auth.browserLocalPersistence,auth.indexedDBLocalPersistence]),popupRedirectResolver:auth.browserPopupRedirectResolver});
     au.languageCode='tr';
     window.FB_MOD={...auth,...fs,auth:au,db};
     window.dispatchEvent(new Event('fb-ready'));
@@ -217,6 +217,7 @@ body.auth{padding-bottom:30px}
 .btn-google{display:flex;align-items:center;justify-content:center;gap:10px;background:var(--card);color:var(--ink);border:1.5px solid var(--border);margin-top:4px}
 .or{display:flex;align-items:center;gap:10px;margin:18px 0 12px;font-size:12px;opacity:.55}
 .or::before,.or::after{content:"";flex:1;height:1px;background:currentColor;opacity:.4}
+.remember{display:flex;align-items:center;gap:8px;margin:12px 0 2px;font-size:14px;color:var(--muted,#888)}.remember input{width:18px;height:18px;accent-color:var(--c1)}
 .auth-err{color:var(--danger);font-size:14px;font-weight:600;margin-top:10px;min-height:1px}
 .members{display:grid;gap:10px}
 .mem{display:flex;align-items:center;gap:12px}
@@ -797,7 +798,7 @@ function authHero(sub){
 }
 
 /* --- Giriş / kayıt ekranı --- */
-let authMode='kayit';
+let authMode=localStorage.getItem('ceyiz-eposta')?'giris':'kayit';
 function renderAuth(){
   chrome(false); const inv=pendingInvite();
   authHero(inv?'Eşinin çeyiz listesine katıl':'Çeyizinizi birlikte planlayın');
@@ -812,8 +813,9 @@ function renderAuth(){
       </div>
       <form id="aForm" autocomplete="on">
         ${authMode==='kayit'?`<label class="f">Adın</label><input class="inp" id="aName" autocomplete="given-name" placeholder="Örn. Turgut">`:''}
-        <label class="f">E-posta</label><input class="inp" id="aMail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="ornek@mail.com">
+        <label class="f">E-posta</label><input class="inp" id="aMail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="ornek@mail.com" value="${esc(localStorage.getItem('ceyiz-eposta')||'')}">
         <label class="f">Şifre</label><input class="inp" id="aPass" type="password" autocomplete="${authMode==='kayit'?'new-password':'current-password'}" placeholder="${authMode==='kayit'?'En az 6 karakter':'Şifren'}">
+        <label class="remember"><input type="checkbox" id="aRem" ${localStorage.getItem('ceyiz-hatirla')==='0'?'':'checked'}> Beni hatırla</label>
         <div class="auth-err" id="aErr"></div>
         <button class="btn btn-primary" id="aGo" type="submit">${authMode==='kayit'?'Hesap oluştur':'Giriş yap'}</button>
         ${authMode==='giris'?`<button class="btn btn-ghost" id="aReset" type="button">Şifremi unuttum</button>`:''}
@@ -821,8 +823,10 @@ function renderAuth(){
     </div>`;
   const $=id=>document.getElementById(id), err=m=>{$('aErr').textContent=m};
   document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{authMode=b.dataset.m;renderAuth()});
+  const setRem=async()=>{const on=$('aRem').checked; localStorage.setItem('ceyiz-hatirla',on?'1':'0');
+    await FB.setPersistence(FB.auth,on?FB.browserLocalPersistence:FB.browserSessionPersistence)};
   $('gBtn').onclick=async()=>{
-    err(''); const prov=new FB.GoogleAuthProvider(); prov.setCustomParameters({prompt:'select_account'});
+    err(''); await setRem(); const prov=new FB.GoogleAuthProvider(); prov.setCustomParameters({prompt:'select_account'});
     const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
     try{ if(standalone) await FB.signInWithRedirect(FB.auth,prov); else await FB.signInWithPopup(FB.auth,prov); }
     catch(e){ if(e.code==='auth/popup-blocked'){try{await FB.signInWithRedirect(FB.auth,prov)}catch(x){err(errMsg(x))}} else err(errMsg(e)); }
@@ -830,7 +834,7 @@ function renderAuth(){
   $('aForm').onsubmit=async e=>{
     e.preventDefault(); err(''); const mail=$('aMail').value.trim(), pass=$('aPass').value;
     $('aGo').disabled=true; $('aGo').textContent='Bekle…';
-    try{
+    try{ await setRem();
       if(authMode==='kayit'){const c=await FB.createUserWithEmailAndPassword(FB.auth,mail,pass); const nm=($('aName')?.value||'').trim(); if(nm) await FB.updateProfile(c.user,{displayName:nm});}
       else await FB.signInWithEmailAndPassword(FB.auth,mail,pass);
     }catch(x){err(errMsg(x)); $('aGo').disabled=false; $('aGo').textContent=authMode==='kayit'?'Hesap oluştur':'Giriş yap';}
@@ -914,9 +918,12 @@ async function startCloud(){
   FB=window.FB_MOD; chrome(false);
   document.getElementById('main').innerHTML='<div class="empty" style="padding-top:80px">Yükleniyor…</div>';
   try{await FB.getRedirectResult(FB.auth)}catch(e){toast(errMsg(e))}
+  try{await FB.auth.authStateReady()}catch(e){}
   FB.onAuthStateChanged(FB.auth,async u=>{
     user=u; unsubItems&&unsubItems(); unsubHouse&&unsubHouse(); hid=null; house=null; allItems=[]; refresh();
     if(!u){renderAuth();return}
+    if(u.email) localStorage.setItem('ceyiz-eposta',u.email); authMode='giris';
+    navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{});
     try{
       const inv=pendingInvite(); const us=await FB.getDoc(iD('users',u.uid)); const cur=us.exists()?us.data().hid:null;
       if(inv&&inv.h!==cur){
