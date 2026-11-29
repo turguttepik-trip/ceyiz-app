@@ -406,6 +406,7 @@ function applyTema(id){
   if(t.id==='mor') delete document.documentElement.dataset.tema; else document.documentElement.dataset.tema=t.id;
   if(t.font&&!document.getElementById('font-'+t.id)){const l=document.createElement('link');l.id='font-'+t.id;l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?'+t.font+'&display=swap';document.head.appendChild(l)}
   document.querySelector('meta[name=theme-color]').setAttribute('content',t.meta);
+  document.querySelector('link[rel=apple-touch-icon]').href='icon-'+t.id+'-180.png'; document.querySelector('link[rel=icon]').href='icon-'+t.id+'-192.png';
   try{localStorage.setItem('ceyiz-tema2',t.id)}catch(e){}
 }
 (()=>{let id=null;const h=location.hash.match(/^#tema-([a-z]+)$/);if(h)id=h[1];else{try{id=localStorage.getItem('ceyiz-tema2')}catch(e){}}applyTema(id||'gul')})();
@@ -950,6 +951,7 @@ function renderSettings(){
     </div>`:''}
     <div class="card">
       <h2>Tasarım</h2>
+      <div class="muted" style="margin:-4px 0 12px;line-height:1.5">Ana ekran simgesi de temaya uyar. iPhone simgeyi eklerken kaydettiği için, temayı değiştirdikten sonra eski simgeyi silip Safari'den yeniden "Ana Ekrana Ekle" yap.</div>
       <div class="tema-grid">${TEMALAR.map(t=>`<button class="tema-opt ${(document.documentElement.dataset.tema||'mor')===t.id?'on':''}" data-t="${t.id}"><div class="sw3">${t.sw.map(c=>`<span style="background:${c}"></span>`).join('')}</div><b>${t.nm}</b><small>${t.d}</small></button>`).join('')}</div>
     </div>
     <div class="card">
