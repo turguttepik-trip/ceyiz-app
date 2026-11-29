@@ -173,10 +173,13 @@ main{padding:16px}
 /* ===== Alt sayfa (sheet) ===== */
 .sheet-bg{position:fixed;inset:0;background:rgba(62,75,91,.45);z-index:50;opacity:0;pointer-events:none;transition:opacity .25s}
 .sheet-bg.open{opacity:1;pointer-events:auto}
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:51;background:var(--card);border-radius:22px 22px 0 0;max-height:92vh;overflow-y:auto;
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:51;background:var(--card);border-radius:22px 22px 0 0;max-height:92vh;overflow-y:auto;overscroll-behavior:contain;
   transform:translateY(100%);transition:transform .3s cubic-bezier(.2,.8,.2,1);padding:10px 18px calc(18px + var(--safe-b))}
 .sheet.open{transform:translateY(0)}
-.grab{width:40px;height:5px;border-radius:3px;background:var(--border);margin:0 auto 10px}
+.grab-zone{position:sticky;top:-10px;z-index:3;margin:-10px -18px 4px;padding:10px 18px 6px;background:var(--card);touch-action:none;cursor:grab}
+.grab{width:44px;height:5px;border-radius:3px;background:var(--border);margin:2px auto 0}
+.sheet-x{position:absolute;right:12px;top:6px;width:34px;height:34px;border-radius:50%;border:0;background:var(--light);color:var(--ink);font-size:16px;line-height:34px;text-align:center;padding:0;opacity:.85}
+.sheet.drag{transition:none}
 .sheet h3{margin:0 0 14px;font-size:19px;font-weight:700}
 label.f{display:block;font-size:13px;font-weight:600;margin:12px 0 6px;opacity:.75}
 .inp{width:100%;padding:13px 14px;border-radius:12px;border:1.5px solid var(--border);background:var(--light);outline:none;-webkit-appearance:none;appearance:none}
@@ -661,8 +664,20 @@ function renderCategory(){
 
 /* ================= Ürün ekle / düzenle ================= */
 const sheet=document.getElementById('sheet'), sheetBg=document.getElementById('sheetBg');
-function openSheet(html){sheet.innerHTML='<div class="grab"></div>'+html;sheetBg.classList.add('open');sheet.classList.add('open')}
-function closeSheet(){sheetBg.classList.remove('open');sheet.classList.remove('open')}
+function openSheet(html){sheet.innerHTML='<div class="grab-zone"><div class="grab"></div><button class="sheet-x" type="button" aria-label="Kapat">✕</button></div>'+html;sheet.scrollTop=0;sheet.style.transform='';sheetBg.style.opacity='';sheetBg.classList.add('open');sheet.classList.add('open');sheet.querySelector('.sheet-x').onclick=closeSheet}
+function closeSheet(){sheet.style.transform='';sheetBg.style.opacity='';sheetBg.classList.remove('open');sheet.classList.remove('open')}
+// Aşağı kaydırarak kapatma: tutamaçtan her zaman, içerikten ise en üstteyken
+(()=>{let y0=null,dy=0,t0=0,fromGrab=false;
+  sheet.addEventListener('touchstart',e=>{fromGrab=!!e.target.closest('.grab-zone'); if(e.target.closest('select,.sheet-x'))return;
+    if(!fromGrab&&sheet.scrollTop>0)return; y0=e.touches[0].clientY;dy=0;t0=Date.now()},{passive:true});
+  sheet.addEventListener('touchmove',e=>{if(y0==null)return; dy=e.touches[0].clientY-y0;
+    if(dy<=0){if(!fromGrab){y0=null} sheet.classList.remove('drag');sheet.style.transform='';return}
+    if(!fromGrab&&sheet.scrollTop>0){y0=null;return}
+    e.cancelable&&e.preventDefault(); sheet.classList.add('drag'); sheet.style.transform=`translateY(${dy}px)`; sheetBg.style.opacity=String(Math.max(0,1-dy/400))},{passive:false});
+  const end=()=>{if(y0==null)return; sheet.classList.remove('drag'); const v=dy/Math.max(1,Date.now()-t0);
+    if(dy>110||(dy>40&&v>.5)) closeSheet(); else {sheet.style.transform='';sheetBg.style.opacity=''} y0=null;dy=0};
+  sheet.addEventListener('touchend',end); sheet.addEventListener('touchcancel',end);
+})();
 sheetBg.onclick=closeSheet;
 
 function openEditor(it,presetCat){
