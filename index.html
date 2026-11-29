@@ -578,7 +578,7 @@ const LISTS={
   alinan:  {t:'Alınanlar',          f:i=>i.bought,                       sum:i=>total(i), e:'Henüz alındı olarak işaretlenen ürün yok.'},
   alinacak:{t:'Alınacaklar',        f:i=>!i.bought,                      sum:i=>total(i), e:'Alınacak ürün kalmadı 🎉'},
   hepsi:   {t:'Tüm ürünler',        f:()=>true,                          sum:i=>total(i), e:'Henüz ürün eklenmedi.'},
-  fark:    {t:'Güncel fiyat farkı', f:i=>i.bought&&i.curPrice!=null,     sum:i=>(i.curPrice-(i.price||0))*(i.qty||1), e:'Alınan ürünlerde henüz güncel fiyat girilmedi. Ürünü açıp "Güncel fiyat" alanını doldurabilirsin.'},
+  fark:    {t:'Güncel fiyat farkı', f:i=>i.bought&&i.curPrice!=null,     sum:i=>(i.curPrice-(i.price||0))*(i.qty||1), e:'Alınan ürünlerde henüz güncel fiyat girilmedi. Güncel fiyatlar sistem tarafından otomatik çekilecek.'},
 };
 function renderList(){
   const L=LISTS[state.list]; const list=items.filter(L.f);
@@ -682,10 +682,8 @@ function openEditor(it,presetCat){
     <select class="inp" id="fCat">${CATS.map(c=>`<option value="${c.id}" ${c.id===d.cat?'selected':''}>${c.ico} ${c.name}</option>`).join('')}</select>
     <div class="two">
       <div><label class="f">Adet</label><input class="inp" id="fQty" type="number" inputmode="numeric" min="1" value="${d.qty||1}"></div>
-      <div><label class="f">Birim fiyat (₺)</label><input class="inp" id="fPrice" inputmode="decimal" placeholder="0" value="${fmtInput(d.price)}"></div>
+      <div><label class="f">Alınan fiyat (₺)</label><input class="inp" id="fPrice" inputmode="decimal" placeholder="0" value="${fmtInput(d.price)}"></div>
     </div>
-    <label class="f">Güncel fiyat (₺) <span style="opacity:.6;font-weight:500">– isteğe bağlı</span></label>
-    <input class="inp" id="fCur" inputmode="decimal" placeholder="Bugünkü piyasa fiyatı" value="${fmtInput(d.curPrice)}">
     <label class="f">Not <span style="opacity:.6;font-weight:500">– renk, mağaza, ölçü…</span></label>
     <input class="inp" id="fNote" placeholder="Örn. Krem rengi, IKEA" value="${esc(d.note||'')}">
     <div class="toggle-row"><span>Alındı</span><button class="sw ${d.bought?'on':''}" id="fBought" aria-label="Alındı"></button></div>
@@ -694,7 +692,7 @@ function openEditor(it,presetCat){
     ${!isNew?`<button class="btn btn-ghost" id="cmp">Bu ürünün fiyatını karşılaştır</button><button class="btn btn-danger" id="del">Ürünü sil</button>`:''}
   `);
   const $=id=>document.getElementById(id);
-  const upd=()=>{$('totLine').textContent='Toplam: '+TL((parseNum($('fPrice').value)||0)*(parseInt($('fQty').value)||1))};
+  const upd=()=>{const q=parseInt($('fQty').value)||1; $('totLine').textContent=(q>1?q+' adet × '+TL(parseNum($('fPrice').value)||0)+' = ':'Toplam: ')+TL((parseNum($('fPrice').value)||0)*q)};
   upd(); $('fPrice').oninput=upd; $('fQty').oninput=upd;
   $('pp').onclick=async()=>{const p=await pickPhoto(); if(p){d.photo=p; $('pp').innerHTML=`<img src="${p}">`}};
   $('fBought').onclick=()=>{d.bought=!d.bought;$('fBought').classList.toggle('on',d.bought)};
@@ -702,8 +700,7 @@ function openEditor(it,presetCat){
     const name=$('fName').value.trim(); if(!name){$('fName').focus();toast('Ürün adını yaz');return}
     const wasBought=it?.bought;
     Object.assign(d,{name,cat:$('fCat').value,qty:Math.max(1,parseInt($('fQty').value)||1),price:parseNum($('fPrice').value),
-      curPrice:parseNum($('fCur').value),note:$('fNote').value.trim()});
-    if(d.curPrice!==(it?.curPrice??null)) d.curAt=Date.now();
+      note:$('fNote').value.trim()});
     if(d.bought&&!wasBought) d.boughtAt=Date.now();
     await saveItem(d);
     closeSheet(); toast(isNew?'Ürün eklendi':'Kaydedildi'); render();
