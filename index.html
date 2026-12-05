@@ -977,6 +977,21 @@ async function cloudSave(it,old){
   await FB.setDoc(ref,data);
 }
 
+/* --- Yeni kayıt bildirimi (ntfy.sh üzerinden Turgut'un telefonuna) --- */
+const NTFY_TOPIC='ceyiz-kayit-6b4ea9ef826a104c';
+function notifyNewSignup(u){
+  try{
+    const made=Date.parse(u.metadata&&u.metadata.creationTime||'');
+    const key='ceyiz-bildirildi-'+u.uid;
+    if(!made||Date.now()-made>15*60*1000||localStorage.getItem(key)) return;
+    localStorage.setItem(key,'1');
+    // Kişisel bilgi (ad, e-posta) gönderilmez: konu adı herkese açık kaynak kodda duruyor.
+    // Kimin kaydolduğu Firebase Console > Authentication'da görülür.
+    fetch('https://ntfy.sh/'+NTFY_TOPIC,{method:'POST',body:'Yeni biri kayıt oldu. Kim olduğunu Firebase Console > Authentication bölümünde görebilirsin.',
+      headers:{'Title':'Ceyiz App: yeni kayit','Tags':'tada'}}).catch(()=>{});
+  }catch(e){}
+}
+
 /* --- Firebase'i başlat --- */
 async function startCloud(){
   FB=window.FB_MOD; chrome(false);
@@ -987,6 +1002,7 @@ async function startCloud(){
     user=u; unsubItems&&unsubItems(); unsubHouse&&unsubHouse(); hid=null; house=null; allItems=[]; refresh();
     if(!u){renderAuth();return}
     if(u.email) localStorage.setItem('ceyiz-eposta',u.email); authMode='giris';
+    notifyNewSignup(u);
     navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{});
     try{
       const inv=pendingInvite(); const us=await FB.getDoc(iD('users',u.uid)); const cur=us.exists()?us.data().hid:null;
@@ -1027,7 +1043,7 @@ function renderSettings(){
       <button class="btn btn-ghost" id="imp">Yedekten geri yükle</button>
       <input type="file" id="impFile" accept="application/json,.json" class="hidden">
     </div>
-    <div class="card"><div class="muted">Kayıtlı ürün: ${items.length} · Sürüm 10</div></div>
+    <div class="card"><div class="muted">Kayıtlı ürün: ${items.length} · Sürüm 11</div></div>
   `;
   const $=id=>document.getElementById(id);
   document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{applyTema(b.dataset.t);if(location.hash.startsWith('#tema-'))history.replaceState(null,'',location.pathname);renderSettings()});
