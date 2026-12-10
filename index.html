@@ -914,6 +914,7 @@ function renderOnboard(){
     <div class="card auth-card rise">
       <h2>Çeyiz listenizi başlatın</h2>
       <div class="muted" style="line-height:1.5">Listeyi biriniz oluşturur, sonra Ayarlar'daki davet linkini diğerine gönderir. İkiniz aynı listeyi görür ve düzenlersiniz.</div>
+      <div id="oMine"></div>
       <button class="btn btn-primary" id="oNew">Yeni çeyiz listesi oluştur</button>
       <div class="or"><span>veya</span></div>
       <label class="f">Eşinden gelen davet linki</label>
@@ -923,7 +924,14 @@ function renderOnboard(){
       <button class="btn btn-danger" id="oOut">Çıkış yap</button>
     </div>`;
   const $=id=>document.getElementById(id);
-  $('oNew').onclick=async()=>{ $('oNew').disabled=true; try{await createHouse(); await enterHouse();}catch(e){$('oErr').textContent=errMsg(e);$('oNew').disabled=false} };
+  let mine=[];
+  myHouses().then(hs=>{mine=hs; if(!hs.length||!$('oMine')) return;
+    $('oMine').innerHTML=`<label class="f">Hesabına bağlı listeler</label><div class="members">${hs.map(h=>`<button class="mem btn-ghost" style="text-align:left;width:100%" data-h="${esc(h.id)}"><span class="av">♥</span><div>${houseLabel(h)}</div></button>`).join('')}</div><div class="or"><span>veya</span></div>`;
+    document.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>switchHouse(b.dataset.h).catch(e=>{$('oErr').textContent=errMsg(e)}));
+  }).catch(e=>console.error(e));
+  $('oNew').onclick=async()=>{
+    if(mine.some(h=>h.n>0)&&!await ask('Hesabına bağlı, içinde ürün olan bir liste var. Yine de boş yeni liste oluşturulsun mu?','Oluştur')) return;
+    $('oNew').disabled=true; try{await createHouse(); await enterHouse();}catch(e){$('oErr').textContent=errMsg(e);$('oNew').disabled=false} };
   $('oJoin').onclick=async()=>{
     try{const u=new URL($('oLink').value.trim()); const h=u.searchParams.get('davet'), k=u.searchParams.get('kod'); if(!h||!k) throw 0;
       await joinHouse(h,k); await enterHouse();
@@ -942,16 +950,35 @@ async function joinHouse(h,k){
   await FB.updateDoc(iD('households',h),{members:FB.arrayUnion(user.uid),lastJoinCode:k,['memberInfo.'+user.uid]:meInfo()});
   await FB.setDoc(iD('users',user.uid),{hid:h},{merge:true}); hid=h; clearInvite(); toast('Ortak listeye katıldın ♥');
 }
+// Kullanıcının üyesi olduğu tüm listeler (ürün sayılarıyla). Hesap başka listeye bağlansa da eski liste silinmez; buradan geri dönülür.
+async function myHouses(){
+  const q=FB.query(FB.collection(FB.db,'households'),FB.where('members','array-contains',user.uid));
+  const snap=await FB.getDocs(q);
+  return Promise.all(snap.docs.map(async d=>{let n=null;
+    try{n=(await FB.getCountFromServer(FB.collection(FB.db,'households',d.id,'items'))).data().count}catch(e){}
+    return {id:d.id,...d.data(),n}})).then(a=>a.sort((x,y)=>(y.n||0)-(x.n||0)||(y.createdAt||0)-(x.createdAt||0)));
+}
+async function switchHouse(id){ await FB.setDoc(iD('users',user.uid),{hid:id},{merge:true}); hid=id; await enterHouse(); }
+const houseLabel=h=>{const ad=Object.entries(h.memberInfo||{}).map(([u,m])=>u===user.uid?'sen':(m.ad||m.eposta||'üye')).join(', ');
+  const t=h.createdAt?new Date(h.createdAt).toLocaleDateString('tr-TR'):'';
+  return `<b>${h.n==null?'?':h.n} ürün</b><small>${esc(ad)}${t?' · '+t:''}</small>`};
+// Açılan liste boşsa ve başka bir listede ürün varsa, oraya geçmeyi öner
+async function checkOtherHouses(){
+  try{const hs=await myHouses(); const o=hs.find(h=>h.id!==hid&&h.n>0); if(!o) return;
+    if(await ask(`Şu an açık liste boş, ama hesabına bağlı başka bir listede ${o.n} ürün var. O listeye geçilsin mi?`,'Geç')) await switchHouse(o.id);
+  }catch(e){console.error(e)}
+}
 
 /* --- Listeyi canlı dinle --- */
 async function enterHouse(){
   chrome(true);
   unsubHouse&&unsubHouse(); unsubItems&&unsubItems();
   unsubHouse=FB.onSnapshot(iD('households',hid),s=>{house=s.data()||null; if(state.tab==='ayarlar') renderSettings()},e=>console.error(e));
-  let first=true;
+  let first=true, checked=false;
   unsubItems=FB.onSnapshot(FB.collection(FB.db,'households',hid,'items'),snap=>{
     allItems=snap.docs.map(d=>{const x=d.data(); return {...x,id:d.id,photo:x.photoId?photoCache.get(x.photoId)||null:null}});
     refresh(); loadPhotos();
+    if(!checked&&!snap.metadata.fromCache){checked=true; if(!allItems.length) checkOtherHouses()}
     if(first||state.tab==='panel'||state.tab==='kategoriler'){first=false; render()}
   },e=>{console.error(e); toast(errMsg(e))});
 }
@@ -1014,7 +1041,8 @@ function renderSettings(){
       <button class="btn btn-primary" id="invShare">Davet linkini gönder</button>
       <button class="btn btn-ghost" id="invCopy">Linki kopyala</button>
       <button class="btn btn-danger" id="logout">Çıkış yap</button>
-    </div>`:''}
+    </div>
+    <div class="card"><h2>Listelerim</h2><div id="myLists" class="muted">Yükleniyor…</div></div>`:''}
     <div class="card">
       <h2>Tasarım</h2>
       <div class="muted" style="margin:-4px 0 12px;line-height:1.5">Ana ekran simgesi de temaya uyar. iPhone simgeyi eklerken kaydettiği için, temayı değiştirdikten sonra eski simgeyi silip Safari'den yeniden "Ana Ekrana Ekle" yap.</div>
@@ -1027,7 +1055,7 @@ function renderSettings(){
       <button class="btn btn-ghost" id="imp">Yedekten geri yükle</button>
       <input type="file" id="impFile" accept="application/json,.json" class="hidden">
     </div>
-    <div class="card"><div class="muted">Kayıtlı ürün: ${items.length} · Sürüm 10</div></div>
+    <div class="card"><div class="muted">Kayıtlı ürün: ${items.length} · Sürüm 11</div></div>
   `;
   const $=id=>document.getElementById(id);
   document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{applyTema(b.dataset.t);if(location.hash.startsWith('#tema-'))history.replaceState(null,'',location.pathname);renderSettings()});
@@ -1037,6 +1065,11 @@ function renderSettings(){
       try{await navigator.clipboard.writeText(url);toast('Link kopyalandı')}catch(e){toast('Kopyalanamadı')}};
     $('invCopy').onclick=async()=>{try{await navigator.clipboard.writeText(inviteLink());toast('Link kopyalandı')}catch(e){toast('Kopyalanamadı')}};
     $('logout').onclick=async()=>{if(await ask('Çıkış yapılsın mı?','Çıkış yap')) FB.signOut(FB.auth)};
+    myHouses().then(hs=>{const el=$('myLists'); if(!el) return;
+      el.classList.remove('muted');
+      el.innerHTML=`<div class="muted" style="margin-bottom:10px;line-height:1.5">Hesabının üyesi olduğu listeler. Ürünlerin görünmüyorsa doğru listeye geç.</div><div class="members">${hs.map(h=>`<div class="mem"><span class="av">${h.id===hid?'✓':'♥'}</span><div style="flex:1">${houseLabel(h)}</div>${h.id===hid?'<small>açık</small>':`<button class="btn btn-ghost" style="width:auto;margin:0;padding:6px 12px" data-sw="${esc(h.id)}">Geç</button>`}</div>`).join('')}</div>`;
+      el.querySelectorAll('[data-sw]').forEach(b=>b.onclick=async()=>{try{await switchHouse(b.dataset.sw); toast('Listeye geçildi'); go('panel')}catch(e){toast(errMsg(e))}});
+    }).catch(e=>{const el=$('myLists'); if(el) el.textContent='Listeler okunamadı: '+errMsg(e)});
   }
   document.getElementById('exp').onclick=()=>{
     const blob=new Blob([JSON.stringify({v:1,items:allItems},null,0)],{type:'application/json'});
